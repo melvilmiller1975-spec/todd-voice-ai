@@ -1,0 +1,97 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Todd's Voice AI</title>
+<style>
+  body { font-family: system-ui, sans-serif; margin: 0; min-height: 100vh;
+         display: flex; flex-direction: column; align-items: center;
+         justify-content: center; gap: 1.25rem; padding: 1.5rem;
+         background: #14181d; color: #f2f4f6; text-align: center; }
+  h1 { font-size: 1.6rem; margin: 0; }
+  #talk { font-size: 1.4rem; padding: 1.1rem 2.6rem; border: 0; border-radius: 999px;
+          background: #d64541; color: #fff; cursor: pointer; }
+  #talk.listening { background: #2e9e5b; }
+  #status { color: #aab4bf; min-height: 1.4em; }
+  #log { max-width: 34rem; width: 100%; text-align: left; line-height: 1.5; }
+  .you { color: #9fd0ff; } .ai { color: #ffd9a0; }
+</style>
+</head>
+<body>
+  <h1>Todd's Voice AI</h1>
+  <button id="talk">Tap and talk</button>
+  <div id="status">Tap the button, then just talk.</div>
+  <div id="log"></div>
+
+<script>
+// Where the Cloudflare Worker will live once it's deployed.
+// Leave empty for now: the page runs in "echo" mode so we can test voice.
+const WORKER_URL = "";
+
+const btn = document.getElementById("talk");
+const status = document.getElementById("status");
+const log = document.getElementById("log");
+const history = [];
+
+function addLine(who, text) {
+  const p = document.createElement("p");
+  p.className = who === "You" ? "you" : "ai";
+  p.textContent = who + ": " + text;
+  log.appendChild(p);
+}
+
+function speak(text) {
+  const u = new SpeechSynthesisUtterance(text);
+  speechSynthesis.speak(u);
+}
+
+async function askBrain(text) {
+  history.push({ role: "user", content: text });
+  if (!WORKER_URL) {
+    const reply = "I heard you say: " + text +
+      ". My brain isn't hooked up yet, but my ears and voice work.";
+    history.push({ role: "assistant", content: reply });
+    return reply;
+  }
+  const res = await fetch(WORKER_URL, {
+    method: "POST",
+    headers: { "Content-Type": "application/json" },
+    body: JSON.stringify({ messages: history }),
+  });
+  const data = await res.json();
+  const reply = data.reply || "Sorry, I didn't get an answer back.";
+  history.push({ role: "assistant", content: reply });
+  return reply;
+}
+
+const SR = window.SpeechRecognition || window.webkitSpeechRecognition;
+if (!SR) {
+  status.textContent = "This browser can't listen. Try Chrome on your phone or laptop.";
+  btn.disabled = true;
+} else {
+  const rec = new SR();
+  rec.lang = "en-US";
+  rec.interimResults = false;
+
+  btn.onclick = () => { speechSynthesis.cancel(); rec.start(); };
+  rec.onstart = () => { btn.classList.add("listening"); status.textContent = "Listening…"; };
+  rec.onend = () => { btn.classList.remove("listening"); };
+  rec.onerror = (e) => { status.textContent = "Mic problem: " + e.error; };
+  rec.onresult = async (e) => {
+    const text = e.results[0][0].transcript;
+    addLine("You", text);
+    status.textContent = "Thinking…";
+    try {
+      const reply = await askBrain(text);
+      addLine("AI", reply);
+      status.textContent = "Tap and talk again whenever you're ready.";
+      speak(reply);
+    } catch (err) {
+      status.textContent = "Something went wrong reaching my brain.";
+    }
+  };
+}
+</script>
+</body>
+</html>
