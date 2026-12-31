@@ -3,24 +3,114 @@
 <head>
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width, initial-scale=1">
-<title>Todd's Voice AI</title>
+<title>Pepper — Todd's Voice AI</title>
 <style>
+  /* ---------- Page layout: phone portrait stacks, TV landscape side-by-side ---------- */
+  * { box-sizing: border-box; }
   body { font-family: system-ui, sans-serif; margin: 0; min-height: 100vh;
-         display: flex; flex-direction: column; align-items: center;
-         justify-content: center; gap: 1.25rem; padding: 1.5rem;
-         background: #14181d; color: #f2f4f6; text-align: center; }
-  h1 { font-size: 1.6rem; margin: 0; }
-  #talk { font-size: 1.4rem; padding: 1.1rem 2.6rem; border: 0; border-radius: 999px;
-          background: #d64541; color: #fff; cursor: pointer; }
+         background: #14181d; color: #f2f4f6; padding: 1rem;
+         display: flex; flex-direction: column; align-items: center; gap: 1rem; }
+  h1 { font-size: 1.5rem; margin: 0; }
+  #stage { display: flex; flex-direction: column; align-items: center; gap: 1rem; width: 100%; max-width: 1100px; }
+  @media (min-width: 760px) {           /* TV / landscape: Pepper left, panel right */
+    #stage { flex-direction: row; align-items: stretch; justify-content: center; }
+  }
+
+  /* ---------- Pepper ---------- */
+  #pepper-wrap { flex: 0 1 340px; width: min(78vw, 340px); }
+  #pepper { width: 100%; height: auto; display: block; }
+  #pepper .sway { animation: sway 4s ease-in-out infinite; transform-origin: 150px 320px; }
+  @keyframes sway { 0%,100% { transform: rotate(-1.2deg); } 50% { transform: rotate(1.2deg); } }
+  #pepper .eye { animation: blink 4.6s infinite; transform-origin: center; transform-box: fill-box; }
+  @keyframes blink { 0%,92%,100% { transform: scaleY(1); } 95% { transform: scaleY(0.08); } }
+  #pepper .mouth { transition: all .12s; }
+  /* Mouth opens and closes while she talks */
+  #pepper.speaking .mouth { animation: talk .28s ease-in-out infinite alternate; transform-origin: center; transform-box: fill-box; }
+  @keyframes talk { from { transform: scaleY(0.35); } to { transform: scaleY(1.25); } }
+  /* Arms: rest down, gesture while speaking, right arm points at the panel */
+  #pepper .arm-left  { transform-origin: 108px 205px; transition: transform .45s ease; }
+  #pepper .arm-right { transform-origin: 192px 205px; transition: transform .45s ease; }
+  #pepper.speaking .arm-left  { animation: gestureL .7s ease-in-out infinite alternate; }
+  #pepper.speaking .arm-right { animation: gestureR .7s ease-in-out infinite alternate-reverse; }
+  @keyframes gestureL { from { transform: rotate(6deg); }  to { transform: rotate(34deg); } }
+  @keyframes gestureR { from { transform: rotate(-6deg); } to { transform: rotate(-34deg); } }
+  #pepper.pointing .arm-right { animation: none; transform: rotate(-118deg); } /* hand up toward panel */
+  #pepper.waving .arm-left { animation: wave .45s ease-in-out 6 alternate; }
+  @keyframes wave { from { transform: rotate(140deg); } to { transform: rotate(168deg); } }
+  #pepper.listening .head { transform: rotate(-4deg); }
+  #pepper .head { transform-origin: 150px 150px; transition: transform .3s; }
+
+  /* ---------- Display panel: the "look at this" board ---------- */
+  #panel { flex: 1 1 320px; width: 100%; min-height: 220px; background: #1e262f;
+           border: 3px solid #d64541; border-radius: 18px; padding: 1.2rem;
+           display: flex; flex-direction: column; align-items: center; justify-content: center;
+           text-align: center; gap: .6rem; }
+  #panel-label { color: #ffb3ae; font-size: 1.1rem; letter-spacing: .12em; text-transform: uppercase; }
+  #panel-big { font-size: clamp(2.6rem, 11vw, 5.5rem); font-weight: 800; line-height: 1.05; }
+  #panel-text { font-size: clamp(1.15rem, 4.5vw, 1.7rem); line-height: 1.4; color: #dbe4ec; }
+
+  /* ---------- Buttons: big tap targets ---------- */
+  #talk { font-size: 1.5rem; padding: 1.1rem 2.8rem; border: 0; border-radius: 999px;
+          background: #d64541; color: #fff; cursor: pointer; min-height: 64px; }
   #talk.listening { background: #2e9e5b; }
-  #status { color: #aab4bf; min-height: 1.4em; }
-  #log { max-width: 34rem; width: 100%; text-align: left; line-height: 1.5; }
+  .demo-row { display: flex; gap: .7rem; flex-wrap: wrap; justify-content: center; }
+  .demo { font-size: 1.15rem; padding: .9rem 1.4rem; border-radius: 999px; min-height: 56px;
+          border: 2px solid #46545f; background: #232c35; color: #f2f4f6; cursor: pointer; }
+  #status { color: #aab4bf; min-height: 1.4em; text-align: center; }
+  #log { max-width: 40rem; width: 100%; line-height: 1.5; }
   .you { color: #9fd0ff; } .ai { color: #ffd9a0; }
 </style>
 </head>
 <body>
-  <h1>Todd's Voice AI</h1>
+  <h1>Pepper</h1>
+
+  <div id="stage">
+    <!-- Pepper, drawn with plain shapes. No pictures to load, works anywhere. -->
+    <div id="pepper-wrap">
+    <svg id="pepper" viewBox="0 0 300 360" role="img" aria-label="Pepper, your voice assistant">
+      <g class="sway">
+        <!-- arms behind body -->
+        <g class="arm-left">
+          <path d="M108 205 Q70 250 62 300" stroke="#d64541" stroke-width="26" fill="none" stroke-linecap="round"/>
+          <circle cx="62" cy="306" r="17" fill="#f2c29b"/><!-- left hand -->
+        </g>
+        <g class="arm-right">
+          <path d="M192 205 Q230 250 238 300" stroke="#d64541" stroke-width="26" fill="none" stroke-linecap="round"/>
+          <circle cx="238" cy="306" r="17" fill="#f2c29b"/><!-- right hand -->
+          <circle cx="252" cy="318" r="7" fill="#f2c29b"/><!-- pointing finger -->
+        </g>
+        <!-- body -->
+        <path d="M105 195 Q150 175 195 195 L215 345 Q150 360 85 345 Z" fill="#d64541"/>
+        <circle cx="150" cy="245" r="10" fill="#ffd9a0"/>
+        <!-- head -->
+        <g class="head">
+          <path d="M88 118 Q82 30 150 28 Q218 30 212 118 L222 190 Q205 150 208 110 L92 110 Q95 150 78 190 Z" fill="#8c2f1b"/><!-- hair -->
+          <circle cx="150" cy="112" r="58" fill="#f2c29b"/><!-- face -->
+          <path d="M92 104 Q100 48 150 46 Q200 48 208 104 Q185 72 150 74 Q115 72 92 104Z" fill="#8c2f1b"/>
+          <circle class="eye" cx="128" cy="112" r="6.5" fill="#26221f"/>
+          <circle class="eye" cx="172" cy="112" r="6.5" fill="#26221f"/>
+          <circle cx="112" cy="132" r="9" fill="#e89a7a" opacity=".65"/>
+          <circle cx="188" cy="132" r="9" fill="#e89a7a" opacity=".65"/>
+          <ellipse class="mouth" cx="150" cy="140" rx="13" ry="8" fill="#7a2d22"/>
+        </g>
+      </g>
+    </svg>
+    </div>
+
+    <!-- The board Pepper points at -->
+    <div id="panel" aria-live="polite">
+      <div id="panel-label">Pepper says</div>
+      <div id="panel-big">Hi, Todd!</div>
+      <div id="panel-text">Tap the button and talk to me. Try: “show me the time.”</div>
+    </div>
+  </div>
+
   <button id="talk">Tap and talk</button>
+  <div class="demo-row">
+    <button class="demo" id="demo-time">Show the time</button>
+    <button class="demo" id="demo-battery">Show battery</button>
+    <button class="demo" id="demo-wave">Wave hello</button>
+  </div>
   <div id="status">Tap the button, then just talk.</div>
   <div id="log"></div>
 
@@ -32,6 +122,7 @@ const WORKER_URL = "";
 const btn = document.getElementById("talk");
 const status = document.getElementById("status");
 const log = document.getElementById("log");
+const pepper = document.getElementById("pepper");
 const history = [];
 
 function addLine(who, text) {
@@ -41,16 +132,67 @@ function addLine(who, text) {
   log.appendChild(p);
 }
 
+// Put something big on the board and point at it.
+function showPanel(label, big, text) {
+  document.getElementById("panel-label").textContent = label;
+  document.getElementById("panel-big").textContent = big;
+  document.getElementById("panel-text").textContent = text || "";
+  pepper.classList.add("pointing");
+  setTimeout(() => pepper.classList.remove("pointing"), 6000);
+}
+
 function speak(text) {
   const u = new SpeechSynthesisUtterance(text);
+  u.onstart = () => pepper.classList.add("speaking");   // mouth + hands move
+  u.onend = u.onerror = () => pepper.classList.remove("speaking");
   speechSynthesis.speak(u);
+  // Safety net in case a browser never fires onend:
+  setTimeout(() => pepper.classList.remove("speaking"), 1200 + text.length * 90);
+}
+
+// Demo "show" tricks. Later these come from real data (bridge, truck, farm).
+function showTime() {
+  const now = new Date();
+  const big = now.toLocaleTimeString([], { hour: "numeric", minute: "2-digit" });
+  const day = now.toLocaleDateString([], { weekday: "long", month: "long", day: "numeric" });
+  showPanel("Right now", big, day);
+  speak("It's " + big + ", " + day + ".");
+}
+async function showBattery() {
+  if (navigator.getBattery) {
+    const b = await navigator.getBattery();
+    const pct = Math.round(b.level * 100) + "%";
+    showPanel("This device's battery", pct, b.charging ? "Plugged in and charging." : "Running on battery.");
+    speak("Battery is at " + pct + (b.charging ? ", and charging." : "."));
+  } else {
+    showPanel("Battery", "— —", "This browser won't share the battery. The phone bridge will, once it's awake.");
+    speak("This browser won't tell me the battery yet. The bridge will fix that.");
+  }
+}
+function wave() {
+  pepper.classList.add("waving");
+  setTimeout(() => pepper.classList.remove("waving"), 3000);
+  showPanel("Pepper", "Hi, Todd!", "Hands working. Eyes on the board when it matters.");
+  speak("Hi, Todd! Look, hands!");
+}
+document.getElementById("demo-time").onclick = showTime;
+document.getElementById("demo-battery").onclick = showBattery;
+document.getElementById("demo-wave").onclick = wave;
+
+// Voice commands Pepper handles right on the page, no brain needed.
+function tryCommand(text) {
+  const t = text.toLowerCase();
+  if (t.includes("time") || t.includes("what day")) { showTime(); return true; }
+  if (t.includes("battery")) { showBattery(); return true; }
+  if (t.includes("wave") || t.includes("hello") || t.includes("hi pepper")) { wave(); return true; }
+  return false;
 }
 
 async function askBrain(text) {
   history.push({ role: "user", content: text });
   if (!WORKER_URL) {
     const reply = "I heard you say: " + text +
-      ". My brain isn't hooked up yet, but my ears and voice work.";
+      ". My brain isn't hooked up yet, but my ears, voice, and hands work.";
     history.push({ role: "assistant", content: reply });
     return reply;
   }
@@ -67,24 +209,27 @@ async function askBrain(text) {
 
 const SR = window.SpeechRecognition || window.webkitSpeechRecognition;
 if (!SR) {
-  status.textContent = "This browser can't listen. Try Chrome on your phone or laptop.";
+  status.textContent = "This browser can't listen. Try Chrome on your phone or laptop. The demo buttons still work.";
   btn.disabled = true;
 } else {
   const rec = new SR();
   rec.lang = "en-US";
   rec.interimResults = false;
 
-  btn.onclick = () => { speechSynthesis.cancel(); rec.start(); };
-  rec.onstart = () => { btn.classList.add("listening"); status.textContent = "Listening…"; };
-  rec.onend = () => { btn.classList.remove("listening"); };
+  btn.onclick = () => { speechSynthesis.cancel(); pepper.classList.remove("speaking"); rec.start(); };
+  rec.onstart = () => { btn.classList.add("listening"); pepper.classList.add("listening"); status.textContent = "Listening…"; };
+  rec.onend = () => { btn.classList.remove("listening"); pepper.classList.remove("listening"); };
   rec.onerror = (e) => { status.textContent = "Mic problem: " + e.error; };
   rec.onresult = async (e) => {
     const text = e.results[0][0].transcript;
     addLine("You", text);
+    showPanel("You said", "“" + text + "”", "");
+    if (tryCommand(text)) { status.textContent = "Tap and talk again whenever you're ready."; return; }
     status.textContent = "Thinking…";
     try {
       const reply = await askBrain(text);
-      addLine("AI", reply);
+      addLine("Pepper", reply);
+      showPanel("Pepper says", "", reply);
       status.textContent = "Tap and talk again whenever you're ready.";
       speak(reply);
     } catch (err) {
