@@ -106,6 +106,7 @@
   </div>
 
   <button id="talk">Tap and talk</button>
+  <button class="demo" id="handsfree">Hands-free: off</button>
   <div class="demo-row">
     <button class="demo" id="demo-time">Show the time</button>
     <button class="demo" id="demo-battery">Show battery</button>
@@ -150,13 +151,14 @@ function pickVoice() {
 }
 if ("speechSynthesis" in window) speechSynthesis.onvoiceschanged = pickVoice;
 
-function speak(text) {
+let handsFree = false, busy = false;
+function speak(text, done) {
   const u = new SpeechSynthesisUtterance(text);
   const v = pickVoice();
   if (v) u.voice = v;
   u.pitch = 1.05;
   u.onstart = () => pepper.classList.add("speaking");   // mouth + hands move
-  u.onend = u.onerror = () => pepper.classList.remove("speaking");
+  u.onend = u.onerror = () => { pepper.classList.remove("speaking"); if (done) done(); };
   speechSynthesis.speak(u);
   // Safety net in case a browser never fires onend:
   setTimeout(() => pepper.classList.remove("speaking"), 1200 + text.length * 90);
@@ -228,24 +230,44 @@ if (!SR) {
   rec.lang = "en-US";
   rec.interimResults = false;
 
-  btn.onclick = () => { speechSynthesis.cancel(); pepper.classList.remove("speaking"); rec.start(); };
+  const hfBtn = document.getElementById("handsfree");
+  function startListening() {
+    if (busy) return;
+    try { rec.start(); } catch (e) { /* already listening */ }
+  }
+  btn.onclick = () => { speechSynthesis.cancel(); pepper.classList.remove("speaking"); startListening(); };
+  hfBtn.onclick = () => {
+    handsFree = !handsFree;
+    hfBtn.textContent = "Hands-free: " + (handsFree ? "on" : "off");
+    status.textContent = handsFree ? "Hands-free on. Just talk — I'll keep listening." : "Hands-free off.";
+    if (handsFree) startListening(); else { try { rec.stop(); } catch(e){} }
+  };
   rec.onstart = () => { btn.classList.add("listening"); pepper.classList.add("listening"); status.textContent = "Listening…"; };
-  rec.onend = () => { btn.classList.remove("listening"); pepper.classList.remove("listening"); };
-  rec.onerror = (e) => { status.textContent = "Mic problem: " + e.error; };
+  rec.onend = () => {
+    btn.classList.remove("listening"); pepper.classList.remove("listening");
+    if (handsFree && !busy && !speechSynthesis.speaking) setTimeout(startListening, 400);
+  };
+  rec.onerror = (e) => {
+    if (e.error === "no-speech" || e.error === "aborted") return; // hands-free will restart
+    status.textContent = "Mic problem: " + e.error;
+  };
   rec.onresult = async (e) => {
     const text = e.results[0][0].transcript;
     addLine("You", text);
     showPanel("You said", "“" + text + "”", "");
-    if (tryCommand(text)) { status.textContent = "Tap and talk again whenever you're ready."; return; }
+    if (tryCommand(text)) { status.textContent = handsFree ? "Hands-free on. Just talk." : "Tap and talk again whenever you're ready."; return; }
+    busy = true;
     status.textContent = "Thinking…";
     try {
       const reply = await askBrain(text);
       addLine("Pepper", reply);
       showPanel("Pepper says", "", reply);
-      status.textContent = "Tap and talk again whenever you're ready.";
-      speak(reply);
+      status.textContent = handsFree ? "Hands-free on. Just talk." : "Tap and talk again whenever you're ready.";
+      speak(reply, () => { busy = false; if (handsFree) setTimeout(startListening, 300); });
     } catch (err) {
+      busy = false;
       status.textContent = "Something went wrong reaching my brain.";
+      if (handsFree) setTimeout(startListening, 800);
     }
   };
 }
