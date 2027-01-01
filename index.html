@@ -16,29 +16,29 @@
     #stage { flex-direction: row; align-items: stretch; justify-content: center; }
   }
 
-  /* ---------- Pepper ---------- */
-  #pepper-wrap { flex: 0 1 340px; width: min(78vw, 340px); }
-  #pepper { width: 100%; height: auto; display: block; }
-  #pepper .sway { animation: sway 4s ease-in-out infinite; transform-origin: 150px 320px; }
-  @keyframes sway { 0%,100% { transform: rotate(-1.2deg); } 50% { transform: rotate(1.2deg); } }
+  /* ---------- Pepper: realistic drawn woman, face + upper torso, long hair ---------- */
+  #pepper-wrap { flex: 0 1 380px; width: min(86vw, 380px); }
+  #pepper { width: 100%; height: auto; display: block; filter: drop-shadow(0 14px 22px rgba(0,0,0,.45)); }
+  #pepper .sway { animation: sway 4.5s ease-in-out infinite; transform-origin: 180px 420px; }
+  @keyframes sway { 0%,100% { transform: rotate(-.8deg); } 50% { transform: rotate(.8deg); } }
   #pepper .eye { animation: blink 4.6s infinite; transform-origin: center; transform-box: fill-box; }
-  @keyframes blink { 0%,92%,100% { transform: scaleY(1); } 95% { transform: scaleY(0.08); } }
-  #pepper .mouth { transition: all .12s; }
-  /* Mouth opens and closes while she talks */
-  #pepper.speaking .mouth { animation: talk .28s ease-in-out infinite alternate; transform-origin: center; transform-box: fill-box; }
-  @keyframes talk { from { transform: scaleY(0.35); } to { transform: scaleY(1.25); } }
-  /* Arms: rest down, gesture while speaking, right arm points at the panel */
-  #pepper .arm-left  { transform-origin: 108px 205px; transition: transform .45s ease; }
-  #pepper .arm-right { transform-origin: 192px 205px; transition: transform .45s ease; }
+  @keyframes blink { 0%,92%,100% { transform: scaleY(1); } 95% { transform: scaleY(0.06); } }
+  #pepper .mouth { transition: all .12s; transform-origin: center; transform-box: fill-box; }
+  #pepper.speaking .mouth { animation: talk .26s ease-in-out infinite alternate; }
+  @keyframes talk { from { transform: scaleY(0.3); } to { transform: scaleY(1.3); } }
+  #pepper .arm-left  { transform-origin: 108px 262px; transition: transform .45s ease; }
+  #pepper .arm-right { transform-origin: 252px 262px; transition: transform .45s ease; }
   #pepper.speaking .arm-left  { animation: gestureL .7s ease-in-out infinite alternate; }
   #pepper.speaking .arm-right { animation: gestureR .7s ease-in-out infinite alternate-reverse; }
-  @keyframes gestureL { from { transform: rotate(6deg); }  to { transform: rotate(34deg); } }
-  @keyframes gestureR { from { transform: rotate(-6deg); } to { transform: rotate(-34deg); } }
-  #pepper.pointing .arm-right { animation: none; transform: rotate(-118deg); } /* hand up toward panel */
+  @keyframes gestureL { from { transform: rotate(4deg); }  to { transform: rotate(30deg); } }
+  @keyframes gestureR { from { transform: rotate(-4deg); } to { transform: rotate(-30deg); } }
+  #pepper.pointing .arm-right { animation: none; transform: rotate(-112deg); }
   #pepper.waving .arm-left { animation: wave .45s ease-in-out 6 alternate; }
-  @keyframes wave { from { transform: rotate(140deg); } to { transform: rotate(168deg); } }
+  @keyframes wave { from { transform: rotate(138deg); } to { transform: rotate(166deg); } }
+  #pepper .head { transform-origin: 180px 205px; transition: transform .3s; }
   #pepper.listening .head { transform: rotate(-4deg); }
-  #pepper .head { transform-origin: 150px 150px; transition: transform .3s; }
+  #pepper .hair-sway { animation: hairsway 4.5s ease-in-out infinite; transform-origin: 180px 60px; }
+  @keyframes hairsway { 0%,100% { transform: rotate(-.5deg); } 50% { transform: rotate(.5deg); } }
 
   /* ---------- Display panel: the "look at this" board ---------- */
   #panel { flex: 1 1 320px; width: 100%; min-height: 220px; background: #1e262f;
@@ -65,33 +65,189 @@
   <h1>Pepper</h1>
 
   <div id="stage">
-    <!-- Pepper, drawn with plain shapes. No pictures to load, works anywhere. -->
+    <!-- Pepper: detailed drawn woman — face, upper torso, long hair, gesturing hands -->
     <div id="pepper-wrap">
-    <svg id="pepper" viewBox="0 0 300 360" role="img" aria-label="Pepper, your voice assistant">
+    <svg id="pepper" viewBox="0 0 360 440" role="img" aria-label="Pepper, your voice assistant">
+      <defs>
+        <radialGradient id="skin" cx="42%" cy="34%" r="80%">
+          <stop offset="0%" stop-color="#f7d3ae"/><stop offset="55%" stop-color="#eebd93"/>
+          <stop offset="100%" stop-color="#d69a6b"/>
+        </radialGradient>
+        <linearGradient id="skinArm" x1="0" y1="0" x2="1" y2="0">
+          <stop offset="0%" stop-color="#d69a6b"/><stop offset="45%" stop-color="#f0c096"/>
+          <stop offset="100%" stop-color="#c98a5c"/>
+        </linearGradient>
+        <linearGradient id="hairG" x1="0" y1="0" x2="0" y2="1">
+          <stop offset="0%" stop-color="#7a3a1e"/><stop offset="35%" stop-color="#5d2a14"/>
+          <stop offset="75%" stop-color="#47200f"/><stop offset="100%" stop-color="#331708"/>
+        </linearGradient>
+        <linearGradient id="hairHi" x1="0" y1="0" x2="1" y2="0">
+          <stop offset="0%" stop-color="#a86438" stop-opacity="0"/>
+          <stop offset="50%" stop-color="#c07c46" stop-opacity=".85"/>
+          <stop offset="100%" stop-color="#a86438" stop-opacity="0"/>
+        </linearGradient>
+        <linearGradient id="topG" x1="0" y1="0" x2="0" y2="1">
+          <stop offset="0%" stop-color="#c9403c"/><stop offset="55%" stop-color="#a92e2c"/>
+          <stop offset="100%" stop-color="#7e1f20"/>
+        </linearGradient>
+        <radialGradient id="cheek" cx="50%" cy="50%" r="50%">
+          <stop offset="0%" stop-color="#e58a68" stop-opacity=".55"/>
+          <stop offset="100%" stop-color="#e58a68" stop-opacity="0"/>
+        </radialGradient>
+        <radialGradient id="iris" cx="40%" cy="35%" r="75%">
+          <stop offset="0%" stop-color="#8a5a2b"/><stop offset="70%" stop-color="#5a3a17"/>
+          <stop offset="100%" stop-color="#2e1c0a"/>
+        </radialGradient>
+        <linearGradient id="lip" x1="0" y1="0" x2="0" y2="1">
+          <stop offset="0%" stop-color="#c25a52"/><stop offset="100%" stop-color="#93362f"/>
+        </linearGradient>
+      </defs>
       <g class="sway">
-        <!-- arms behind body -->
+        <!-- ===== long hair, back mass falling past the shoulders ===== -->
+        <g class="hair-sway">
+          <path d="M180 22 C104 22 76 78 80 148 C83 200 74 252 66 306 C62 336 70 356 88 348
+                   C96 344 98 330 100 316 C104 342 118 356 132 346 C140 340 140 326 142 314
+                   L218 314 C220 326 220 340 228 346 C242 356 256 342 260 316
+                   C262 330 264 344 272 348 C290 356 298 336 294 306
+                   C286 252 277 200 280 148 C284 78 256 22 180 22 Z" fill="url(#hairG)"/>
+          <!-- hair strand shading -->
+          <g fill="none" stroke-linecap="round">
+            <path d="M104 70 C92 140 96 240 84 330" stroke="#2c1407" stroke-width="7" opacity=".55"/>
+            <path d="M126 48 C112 130 118 240 112 332" stroke="#8a4f28" stroke-width="5" opacity=".6"/>
+            <path d="M256 70 C268 140 264 240 276 330" stroke="#2c1407" stroke-width="7" opacity=".55"/>
+            <path d="M234 48 C248 130 242 240 248 332" stroke="#8a4f28" stroke-width="5" opacity=".6"/>
+            <path d="M150 34 C138 120 142 230 140 318" stroke="#6e3c1e" stroke-width="4" opacity=".5"/>
+            <path d="M210 34 C222 120 218 230 220 318" stroke="#6e3c1e" stroke-width="4" opacity=".5"/>
+          </g>
+        </g>
+
+        <!-- ===== arms with real hands (behind torso edges, hands visible) ===== -->
         <g class="arm-left">
-          <path d="M108 205 Q70 250 62 300" stroke="#d64541" stroke-width="26" fill="none" stroke-linecap="round"/>
-          <circle cx="62" cy="306" r="17" fill="#f2c29b"/><!-- left hand -->
+          <path d="M112 252 C88 268 74 306 70 348 L104 356 C108 322 116 292 128 272 Z" fill="url(#topG)"/>
+          <path d="M70 348 L104 356 L100 392 L74 390 Z" fill="url(#skinArm)"/>
+          <!-- left hand: palm + fingers -->
+          <g fill="url(#skinArm)" stroke="#b57a4e" stroke-width="1">
+            <path d="M72 388 C66 402 68 416 78 421 C90 427 104 420 105 406 L104 390 Z"/>
+            <rect x="70" y="404" width="8" height="26" rx="4" transform="rotate(8 74 404)"/>
+            <rect x="80" y="408" width="8" height="30" rx="4" transform="rotate(3 84 408)"/>
+            <rect x="90" y="408" width="8" height="28" rx="4" transform="rotate(-3 94 408)"/>
+            <rect x="99" y="404" width="7" height="22" rx="3.5" transform="rotate(-10 102 404)"/>
+            <rect x="102" y="390" width="8" height="20" rx="4" transform="rotate(-42 106 390)"/>
+          </g>
         </g>
         <g class="arm-right">
-          <path d="M192 205 Q230 250 238 300" stroke="#d64541" stroke-width="26" fill="none" stroke-linecap="round"/>
-          <circle cx="238" cy="306" r="17" fill="#f2c29b"/><!-- right hand -->
-          <circle cx="252" cy="318" r="7" fill="#f2c29b"/><!-- pointing finger -->
+          <path d="M248 252 C272 268 286 306 290 348 L256 356 C252 322 244 292 232 272 Z" fill="url(#topG)"/>
+          <path d="M290 348 L256 356 L260 392 L286 390 Z" fill="url(#skinArm)"/>
+          <!-- right hand: palm + fingers, index ready to point -->
+          <g fill="url(#skinArm)" stroke="#b57a4e" stroke-width="1">
+            <path d="M288 388 C294 402 292 416 282 421 C270 427 256 420 255 406 L256 390 Z"/>
+            <rect x="282" y="404" width="8" height="26" rx="4" transform="rotate(-8 286 404)"/>
+            <rect x="272" y="408" width="8" height="30" rx="4" transform="rotate(-3 276 408)"/>
+            <rect x="262" y="408" width="8" height="28" rx="4" transform="rotate(3 266 408)"/>
+            <rect x="254" y="404" width="7" height="22" rx="3.5" transform="rotate(10 257 404)"/>
+            <rect x="250" y="390" width="8" height="20" rx="4" transform="rotate(42 254 390)"/>
+          </g>
         </g>
-        <!-- body -->
-        <path d="M105 195 Q150 175 195 195 L215 345 Q150 360 85 345 Z" fill="#d64541"/>
-        <circle cx="150" cy="245" r="10" fill="#ffd9a0"/>
-        <!-- head -->
+
+        <!-- ===== upper torso ===== -->
+        <path d="M180 214 C140 214 108 232 96 262 C86 288 84 360 88 440 L272 440
+                 C276 360 274 288 264 262 C252 232 220 214 180 214 Z" fill="url(#topG)"/>
+        <!-- torso shading + folds -->
+        <path d="M96 262 C86 288 84 360 88 440 L122 440 C114 370 114 300 124 252 C112 252 102 256 96 262 Z" fill="#000" opacity=".16"/>
+        <path d="M264 262 C274 288 276 360 272 440 L238 440 C246 370 246 300 236 252 C248 252 258 256 264 262 Z" fill="#000" opacity=".16"/>
+        <g fill="none" stroke="#6d191b" stroke-width="3" opacity=".5" stroke-linecap="round">
+          <path d="M140 330 C146 370 146 405 142 438"/>
+          <path d="M220 330 C214 370 214 405 218 438"/>
+          <path d="M180 352 C180 385 180 412 180 438"/>
+        </g>
+        <!-- neckline + skin + necklace -->
+        <path d="M146 222 C158 252 202 252 214 222 C202 214 158 214 146 222 Z" fill="url(#skin)"/>
+        <path d="M146 222 C158 252 202 252 214 222" fill="none" stroke="#7e1f20" stroke-width="5"/>
+        <path d="M152 228 C164 250 196 250 208 228" fill="none" stroke="#e8c877" stroke-width="2.5"/>
+        <circle cx="180" cy="249" r="5" fill="#e8c877" stroke="#b8933f"/>
+
+        <!-- ===== neck ===== -->
+        <path d="M162 176 L162 222 C162 236 198 236 198 222 L198 176 C188 190 172 190 162 176 Z" fill="url(#skin)"/>
+        <path d="M162 176 C172 192 188 192 198 176 L198 196 C188 206 172 206 162 196 Z" fill="#c98a5c" opacity=".55"/>
+
+        <!-- ===== head ===== -->
         <g class="head">
-          <path d="M88 118 Q82 30 150 28 Q218 30 212 118 L222 190 Q205 150 208 110 L92 110 Q95 150 78 190 Z" fill="#8c2f1b"/><!-- hair -->
-          <circle cx="150" cy="112" r="58" fill="#f2c29b"/><!-- face -->
-          <path d="M92 104 Q100 48 150 46 Q200 48 208 104 Q185 72 150 74 Q115 72 92 104Z" fill="#8c2f1b"/>
-          <circle class="eye" cx="128" cy="112" r="6.5" fill="#26221f"/>
-          <circle class="eye" cx="172" cy="112" r="6.5" fill="#26221f"/>
-          <circle cx="112" cy="132" r="9" fill="#e89a7a" opacity=".65"/>
-          <circle cx="188" cy="132" r="9" fill="#e89a7a" opacity=".65"/>
-          <ellipse class="mouth" cx="150" cy="140" rx="13" ry="8" fill="#7a2d22"/>
+          <!-- ears -->
+          <ellipse cx="119" cy="132" rx="10" ry="16" fill="url(#skin)"/>
+          <ellipse cx="241" cy="132" rx="10" ry="16" fill="url(#skin)"/>
+          <!-- face -->
+          <path d="M180 44 C140 44 120 78 121 122 C122 162 140 200 180 206
+                   C220 200 238 162 239 122 C240 78 220 44 180 44 Z" fill="url(#skin)"/>
+          <!-- face shading: temples, jaw, cheekbones -->
+          <path d="M121 122 C122 162 140 200 180 206 C152 196 134 164 133 118 C132 84 146 56 166 46
+                   C138 52 120 82 121 122 Z" fill="#c98a5c" opacity=".28"/>
+          <path d="M239 122 C238 162 220 200 180 206 C208 196 226 164 227 118 C228 84 214 56 194 46
+                   C222 52 240 82 239 122 Z" fill="#c98a5c" opacity=".28"/>
+          <ellipse cx="143" cy="152" rx="17" ry="11" fill="url(#cheek)"/>
+          <ellipse cx="217" cy="152" rx="17" ry="11" fill="url(#cheek)"/>
+          <!-- brows -->
+          <path d="M132 106 C142 99 158 98 167 104" fill="none" stroke="#4a2a14" stroke-width="4.5" stroke-linecap="round"/>
+          <path d="M228 106 C218 99 202 98 193 104" fill="none" stroke="#4a2a14" stroke-width="4.5" stroke-linecap="round"/>
+          <!-- eyes -->
+          <g class="eye">
+            <path d="M133 120 C141 112 158 112 166 120 C158 127 141 127 133 120 Z" fill="#fdf8f2"/>
+            <circle cx="150" cy="120" r="6.4" fill="url(#iris)"/>
+            <circle cx="150" cy="120" r="2.8" fill="#140d06"/>
+            <circle cx="152.2" cy="117.6" r="1.7" fill="#fff"/>
+            <path d="M133 120 C141 111 158 111 166 120" fill="none" stroke="#3a2412" stroke-width="2.6" stroke-linecap="round"/>
+            <path d="M133 120 L128 116 M166 120 L171 116" stroke="#3a2412" stroke-width="2" stroke-linecap="round"/>
+          </g>
+          <g class="eye">
+            <path d="M194 120 C202 112 219 112 227 120 C219 127 202 127 194 120 Z" fill="#fdf8f2"/>
+            <circle cx="210" cy="120" r="6.4" fill="url(#iris)"/>
+            <circle cx="210" cy="120" r="2.8" fill="#140d06"/>
+            <circle cx="212.2" cy="117.6" r="1.7" fill="#fff"/>
+            <path d="M194 120 C202 111 219 111 227 120" fill="none" stroke="#3a2412" stroke-width="2.6" stroke-linecap="round"/>
+            <path d="M194 120 L189 116 M227 120 L232 116" stroke="#3a2412" stroke-width="2" stroke-linecap="round"/>
+          </g>
+          <!-- nose -->
+          <path d="M180 124 C177 138 175 148 172 156 C176 162 184 162 188 156 C185 148 183 138 180 124 Z" fill="#d69a6b" opacity=".45"/>
+          <path d="M171 157 C175 163 185 163 189 157" fill="none" stroke="#b57a4e" stroke-width="2.2" stroke-linecap="round"/>
+          <ellipse cx="175" cy="158" rx="2.4" ry="1.6" fill="#a86a40"/>
+          <ellipse cx="185" cy="158" rx="2.4" ry="1.6" fill="#a86a40"/>
+          <!-- smile lines -->
+          <path d="M158 162 C156 168 157 173 160 177" fill="none" stroke="#c98a5c" stroke-width="2" opacity=".6" stroke-linecap="round"/>
+          <path d="M202 162 C204 168 203 173 200 177" fill="none" stroke="#c98a5c" stroke-width="2" opacity=".6" stroke-linecap="round"/>
+          <!-- mouth (animated while speaking) -->
+          <g class="mouth">
+            <path d="M158 178 C168 171 176 175 180 177 C184 175 192 171 202 178
+                     C196 190 188 194 180 194 C172 194 164 190 158 178 Z" fill="url(#lip)"/>
+            <path d="M162 179 C172 185 188 185 198 179 C192 189 186 191 180 191
+                     C174 191 168 189 162 179 Z" fill="#6e2420"/>
+            <path d="M166 180 C174 184 186 184 194 180 C190 185 170 185 166 180 Z" fill="#fdf8f2"/>
+          </g>
+          <!-- front hair: swept fringe + long side locks over shoulders -->
+          <path d="M180 34 C132 34 112 70 114 116 C115 134 120 150 126 160
+                   C120 118 128 84 150 66 C138 92 138 118 144 140 C142 104 156 74 180 66
+                   C204 74 218 104 216 140 C222 118 222 92 210 66
+                   C232 84 240 118 234 160 C240 150 245 134 246 116
+                   C248 70 228 34 180 34 Z" fill="url(#hairG)"/>
+          <path d="M126 60 C146 40 214 40 234 60 C214 48 146 48 126 60 Z" fill="url(#hairHi)"/>
+          <g fill="none" stroke-linecap="round">
+            <path d="M140 52 C128 76 124 108 128 142" stroke="#a86438" stroke-width="3.5" opacity=".7"/>
+            <path d="M220 52 C232 76 236 108 232 142" stroke="#a86438" stroke-width="3.5" opacity=".7"/>
+            <path d="M168 42 C156 58 150 80 152 104" stroke="#8a4f28" stroke-width="3" opacity=".6"/>
+            <path d="M192 42 C204 58 210 80 208 104" stroke="#8a4f28" stroke-width="3" opacity=".6"/>
+          </g>
+        </g>
+
+        <!-- long front locks draped over the torso -->
+        <g class="hair-sway">
+          <path d="M118 150 C106 210 104 282 116 340 C120 358 138 358 142 340
+                   C134 282 134 214 140 164 C132 156 124 152 118 150 Z" fill="url(#hairG)"/>
+          <path d="M242 150 C254 210 256 282 244 340 C240 358 222 358 218 340
+                   C226 282 226 214 220 164 C228 156 236 152 242 150 Z" fill="url(#hairG)"/>
+          <g fill="none" stroke-linecap="round">
+            <path d="M126 176 C120 236 122 292 130 338" stroke="#a86438" stroke-width="4" opacity=".65"/>
+            <path d="M234 176 C240 236 238 292 230 338" stroke="#a86438" stroke-width="4" opacity=".65"/>
+            <path d="M136 180 C132 238 134 292 138 332" stroke="#2c1407" stroke-width="4" opacity=".5"/>
+            <path d="M224 180 C228 238 226 292 222 332" stroke="#2c1407" stroke-width="4" opacity=".5"/>
+          </g>
         </g>
       </g>
     </svg>
