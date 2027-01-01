@@ -141,8 +141,20 @@ function showPanel(label, big, text) {
   setTimeout(() => pepper.classList.remove("pointing"), 6000);
 }
 
+function pickVoice() {
+  const voices = speechSynthesis.getVoices().filter(v => v.lang && v.lang.startsWith("en"));
+  const female = ["female","zira","samantha","aria","jenny","michelle","emma","joanna","salli","kendra","kimberly","amy","nicole","fiona","karen","moira","tessa","veena","catherine","allison","ava","susan","zira"];
+  return voices.find(v => female.some(f => v.name.toLowerCase().includes(f)))
+      || voices.find(v => /en[-_]US/i.test(v.lang))
+      || voices[0] || null;
+}
+if ("speechSynthesis" in window) speechSynthesis.onvoiceschanged = pickVoice;
+
 function speak(text) {
   const u = new SpeechSynthesisUtterance(text);
+  const v = pickVoice();
+  if (v) u.voice = v;
+  u.pitch = 1.05;
   u.onstart = () => pepper.classList.add("speaking");   // mouth + hands move
   u.onend = u.onerror = () => pepper.classList.remove("speaking");
   speechSynthesis.speak(u);
