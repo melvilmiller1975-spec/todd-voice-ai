@@ -64,6 +64,13 @@
   .demo { font-size: 1.15rem; padding: .9rem 1.4rem; border-radius: 999px; min-height: 56px;
           border: 2px solid #46545f; background: #232c35; color: #f2f4f6; cursor: pointer; }
   #status { color: #aab4bf; min-height: 1.4em; text-align: center; }
+  /* Voice picker: big enough to tap, plain to read */
+  #voice-row { display: flex; gap: .6rem; flex-wrap: wrap; align-items: center; justify-content: center; width: 100%; max-width: 40rem; }
+  #voice-row label { font-size: 1.1rem; color: #dbe4ec; }
+  #voice-picker { flex: 1 1 220px; max-width: 24rem; min-height: 52px; font-size: 1.05rem;
+                  border-radius: 12px; border: 2px solid #46545f; background: #232c35; color: #f2f4f6; padding: .5rem; }
+  #voice-test { font-size: 1.1rem; padding: .8rem 1.3rem; border-radius: 999px; min-height: 52px;
+                border: 2px solid #46545f; background: #232c35; color: #f2f4f6; cursor: pointer; }
   #log { max-width: 40rem; width: 100%; line-height: 1.5; }
   .you { color: #9fd0ff; } .ai { color: #ffd9a0; }
 </style>
@@ -94,6 +101,11 @@
 
   <button id="talk">Tap and talk</button>
   <button class="demo" id="handsfree">Hands-free: off</button>
+  <div id="voice-row">
+    <label for="voice-picker">Voice:</label>
+    <select id="voice-picker" aria-label="Pick Pepper's voice"></select>
+    <button id="voice-test" type="button">Test voice</button>
+  </div>
   <div class="demo-row">
     <button class="demo" id="demo-time">Show the time</button>
     <button class="demo" id="demo-battery">Show battery</button>
@@ -129,15 +141,87 @@ function showPanel(label, big, text) {
   setTimeout(() => pepper.classList.remove("pointing"), 6000);
 }
 
-function pickVoice() {
-  const voices = speechSynthesis.getVoices().filter(v => v.lang && v.lang.startsWith("en"));
-  const female = ["female","zira","samantha","aria","jenny","michelle","emma","joanna","salli","kendra","kimberly","amy","nicole","fiona","karen","moira","tessa","veena","catherine","allison","ava","susan","zira"];
-  return voices.find(v => female.some(f => v.name.toLowerCase().includes(f)))
-      || voices.find(v => /en[-_]US/i.test(v.lang))
-      || voices[0] || null;
+// ---- Voice choice: score every English voice, prefer a woman's voice.
+// Android/Chrome often names them oddly (e.g. "en-us-x-sfg#female_1-local",
+// "Google US English", "Google UK English Female"), so we check the name AND
+// the voiceURI for female/male clues. Todd can override with the picker;
+// his choice is remembered on this device.
+const FEMALE_NAMES = ["female","zira","samantha","aria","jenny","michelle","ana",
+  "emma","joanna","salli","kendra","kimberly","amy","nicole","fiona","karen",
+  "moira","tessa","veena","catherine","allison","ava","susan","helena","hazel",
+  "cora","elizabeth","libby","maisie","sonia","natasha","clara","linda","heather"];
+const MALE_NAMES = ["male","david","daniel","alex","fred","george","ryan","brian",
+  "christopher","eric","guy","andrew","james","john","mark","paul","richard",
+  "thomas","arthur","oliver","russell","lee","gordon","aaron","arthur"];
+function voiceScore(v) {
+  const hay = ((v.name || "") + " " + (v.voiceURI || "")).toLowerCase();
+  let score = 0;
+  if (/female/.test(hay)) score += 60;
+  if (FEMALE_NAMES.some(f => hay.includes(f))) score += 50;
+  // Google's US/UK English voices are women; the plain default often isn't.
+  if (hay.includes("google us english")) score += 45;
+  if (hay.includes("google uk english female")) score += 55;
+  if (/x-sfg|x-gba|x-auc|#female/.test(hay)) score += 40;   // Android female variants
+  if (/\bmale\b|#male|x-tpd|x-iol|x-gbb/.test(hay) && !/female/.test(hay)) score -= 70;
+  if (MALE_NAMES.some(m => new RegExp("\\b" + m + "\\b").test(hay))) score -= 50;
+  if (/en[-_]us/i.test(v.lang || "")) score += 15;
+  else if (/en[-_](gb|au|ca)/i.test(v.lang || "")) score += 5;
+  if (v.localService) score += 3;      // on-device voices start faster
+  return score;
 }
-if ("speechSynthesis" in window) speechSynthesis.onvoiceschanged = pickVoice;
-
+function englishVoices() {
+  if (!("speechSynthesis" in window)) return [];
+  return speechSynthesis.getVoices()
+    .filter(v => v.lang && v.lang.toLowerCase().startsWith("en"))
+    .sort((a, b) => voiceScore(b) - voiceScore(a));
+}
+function savedVoiceURI() {
+  try { return localStorage.getItem("pepper-voice-uri") || ""; } catch (e) { return ""; }
+}
+function pickVoice() {
+  const voices = englishVoices();
+  if (!voices.length) return null;
+  const saved = savedVoiceURI();
+  return voices.find(v => v.voiceURI === saved) || voices[0];
+}
+function fillVoicePicker() {
+  const sel = document.getElementById("voice-picker");
+  if (!sel) return;
+  const voices = englishVoices();
+  const current = pickVoice();
+  sel.innerHTML = "";
+  if (!voices.length) {
+    const o = document.createElement("option");
+    o.textContent = "Loading voices…";
+    sel.appendChild(o);
+    return;
+  }
+  voices.forEach(v => {
+    const o = document.createElement("option");
+    o.value = v.voiceURI;
+    o.textContent = v.name + " (" + v.lang + ")";
+    if (current && v.voiceURI === current.voiceURI) o.selected = true;
+    sel.appendChild(o);
+  });
+}
+if ("speechSynthesis" in window) {
+  speechSynthesis.onvoiceschanged = fillVoicePicker;
+  fillVoicePicker();
+  // Some Android browsers fill the list late; keep checking for a bit.
+  let tries = 0;
+  const iv = setInterval(() => {
+    if (englishVoices().length || ++tries > 20) { fillVoicePicker(); clearInterval(iv); }
+  }, 500);
+}
+document.getElementById("voice-picker").addEventListener("change", e => {
+  try { localStorage.setItem("pepper-voice-uri", e.target.value); } catch (err) {}
+  testVoice();
+});
+document.getElementById("voice-test").addEventListener("click", testVoice);
+function testVoice() {
+  speechSynthesis.cancel();
+  speak("Hi Todd, it's me. This is how I sound with this voice.");
+}
 
 // ---- Lip sync: cycle mouth shapes (0 closed, 1 slight, 2 open) while speaking.
 // Timed shapes, not true phoneme sync; word-boundary events nudge the rhythm.
@@ -175,8 +259,9 @@ let handsFree = false, busy = false;
 function speak(text, done) {
   const u = new SpeechSynthesisUtterance(text);
   const v = pickVoice();
-  if (v) u.voice = v;
-  u.pitch = 1.05;
+  if (v) { u.voice = v; u.lang = v.lang; }
+  u.pitch = 1.08;
+  u.rate = 0.98;
   u.onstart = () => { pepper.classList.add("speaking"); startLip(); };
   u.onboundary = () => { if (pepper.classList.contains("speaking")) lipTick(); };
   u.onend = u.onerror = () => { pepper.classList.remove("speaking"); stopLip(); if (done) done(); };
