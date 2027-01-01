@@ -198,7 +198,7 @@ function tryCommand(text) {
   const t = text.toLowerCase();
   if (t.includes("time") || t.includes("what day")) { showTime(); return true; }
   if (t.includes("battery")) { showBattery(); return true; }
-  if (t.includes("wave") || t.includes("hello") || t.includes("hi pepper")) { wave(); return true; }
+  if (t.includes("wave")) { wave(); return true; }
   return false;
 }
 
