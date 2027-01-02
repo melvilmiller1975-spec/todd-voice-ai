@@ -60,11 +60,11 @@
           border: 2px solid #46545f; background: #232c35; color: #f2f4f6; cursor: pointer; }
   #status { color: #aab4bf; min-height: 1.4em; text-align: center; }
   /* Voice picker: big enough to tap, plain to read */
-  #voice-row { display: flex; gap: .6rem; flex-wrap: wrap; align-items: center; justify-content: center; width: 100%; max-width: 40rem; }
-  #voice-row label { font-size: 1.1rem; color: #dbe4ec; }
-  #voice-picker { flex: 1 1 220px; max-width: 24rem; min-height: 52px; font-size: 1.05rem;
+  #voice-row, #server-voice-row { display: flex; gap: .6rem; flex-wrap: wrap; align-items: center; justify-content: center; width: 100%; max-width: 40rem; }
+  #voice-row label, #server-voice-row label { font-size: 1.1rem; color: #dbe4ec; }
+  #voice-picker, #server-voice-picker { flex: 1 1 220px; max-width: 24rem; min-height: 52px; font-size: 1.05rem;
                   border-radius: 12px; border: 2px solid #46545f; background: #232c35; color: #f2f4f6; padding: .5rem; }
-  #voice-test { font-size: 1.1rem; padding: .8rem 1.3rem; border-radius: 999px; min-height: 52px;
+  #voice-test, #server-voice-keep { font-size: 1.1rem; padding: .8rem 1.3rem; border-radius: 999px; min-height: 52px;
                 border: 2px solid #46545f; background: #232c35; color: #f2f4f6; cursor: pointer; }
   #log { max-width: 40rem; width: 100%; line-height: 1.5; }
   .you { color: #9fd0ff; } .ai { color: #ffd9a0; }
@@ -110,6 +110,20 @@
 
   <button id="talk">Tap and talk</button>
   <button class="demo" id="handsfree">Hands-free: off</button>
+  <div id="server-voice-row">
+    <label for="server-voice-picker">Her voice:</label>
+    <select id="server-voice-picker" aria-label="Pick her real voice">
+      <option value="asteria">Asteria · clear &amp; confident (current)</option>
+      <option value="hera">Hera · smooth, warm, mature</option>
+      <option value="luna">Luna · friendly &amp; natural</option>
+      <option value="athena">Athena · calm &amp; smooth</option>
+      <option value="stella">Stella · bright &amp; friendly</option>
+      <option value="hera2">Hera 2 · smoother &amp; mature (uses daily voice 2x as fast)</option>
+      <option value="helena2">Helena 2 · caring &amp; polished (uses daily voice 2x as fast)</option>
+    </select>
+    <button id="server-voice-keep" type="button">Keep this voice</button>
+  </div>
+  <div id="server-voice-note" style="font-size:.95rem;color:#dbe4ec">Tap a voice to hear her. Tap "Keep this voice" for the one that sounds most like Pepper.</div>
   <div id="voice-row">
     <label for="voice-picker">Backup voice:</label>
     <select id="voice-picker" aria-label="Pick Pepper's voice"></select>
@@ -122,7 +136,7 @@
   </div>
   <div id="status">Tap the button, then just talk.</div>
   <button class="demo" id="lock-btn" type="button">Lock</button>
-  <div id="version" style="font-size:.8rem;color:#8fa3b5">v2027-01-01.4 · server voice + memory + PIN lock</div>
+  <div id="version" style="font-size:.8rem;color:#8fa3b5">v2027-01-01.5 · voice picker: pick the voice closest to Pepper</div>
   <div id="log"></div>
 
 <script>
@@ -173,6 +187,7 @@ document.getElementById("unlock-btn").onclick = async () => {
       localStorage.setItem("pepper-token", data.token);
       document.getElementById("pin-input").value = "";
       hideLock();
+      if (typeof loadServerVoice === "function") loadServerVoice();
     } else {
       err.textContent = data.error || "That didn't work.";
       if (data.setupNeeded) showLock(true);
@@ -313,6 +328,56 @@ document.getElementById("voice-picker").addEventListener("change", e => {
   stopSpeaking();
   speakBrowser("Hi Todd, this is the backup voice on this phone.");
 });
+// ---- Her real (server) voice picker. Changing the dropdown auditions the
+// same test line in that voice; "Keep this voice" saves the pick on this
+// device and on the server, so it sticks. Default is asteria until Todd picks.
+const SERVER_VOICE_LABELS = { asteria: "Asteria", hera: "Hera", luna: "Luna",
+  athena: "Athena", stella: "Stella", hera2: "Hera 2", helena2: "Helena 2" };
+let savedServerVoice = "asteria";
+try {
+  const v = localStorage.getItem("pepper-server-voice");
+  if (v && SERVER_VOICE_LABELS[v]) savedServerVoice = v;
+} catch (e) {}
+const serverVoiceSel = document.getElementById("server-voice-picker");
+const serverVoiceNote = document.getElementById("server-voice-note");
+function showSavedVoice() {
+  serverVoiceSel.value = savedServerVoice;
+  serverVoiceNote.textContent = "Her voice now: " + SERVER_VOICE_LABELS[savedServerVoice] +
+    ". Tap another voice to hear it, then Keep this voice if it sounds more like Pepper.";
+}
+async function loadServerVoice() {
+  if (!localStorage.getItem("pepper-token")) { showSavedVoice(); return; }
+  try {
+    const res = await fetch(WORKER_URL + "/voice", { method: "POST",
+      headers: { "Content-Type": "application/json", ...authHeaders() }, body: "{}" });
+    const data = await res.json();
+    if (res.ok && data.voice && SERVER_VOICE_LABELS[data.voice]) {
+      savedServerVoice = data.voice;
+      try { localStorage.setItem("pepper-server-voice", savedServerVoice); } catch (e) {}
+    }
+  } catch (e) {}
+  showSavedVoice();
+}
+serverVoiceSel.addEventListener("change", () => {
+  stopSpeaking();
+  speak("Hi Todd, it's me. Warm, a little spicy, and straight with you. How do I sound?",
+        null, serverVoiceSel.value);
+});
+document.getElementById("server-voice-keep").addEventListener("click", async () => {
+  const pick = serverVoiceSel.value;
+  savedServerVoice = pick;
+  try { localStorage.setItem("pepper-server-voice", pick); } catch (e) {}
+  try {
+    await fetch(WORKER_URL + "/voice", { method: "POST",
+      headers: { "Content-Type": "application/json", ...authHeaders() },
+      body: JSON.stringify({ voice: pick }) });
+  } catch (e) {}
+  showSavedVoice();
+  stopSpeaking();
+  speak("Done, Todd. This is my voice now.", null, pick);
+});
+showSavedVoice();
+loadServerVoice();
 document.getElementById("voice-test").addEventListener("click", testVoice);
 function testVoice() {
   stopSpeaking();
@@ -330,7 +395,7 @@ function stopSpeaking() {
 }
 // Her real voice comes from the server (a woman's voice) because this
 // phone has no female browser voices. Browser voices are only a fallback.
-async function speak(text, done) {
+async function speak(text, done, voiceId) {
   const token = ++speakToken;
   const finish = () => {
     if (token !== speakToken) return;
@@ -345,7 +410,7 @@ async function speak(text, done) {
   const fetchPart = (part) => fetch(WORKER_URL + "/speak", {
     method: "POST",
     headers: { "Content-Type": "application/json", ...authHeaders() },
-    body: JSON.stringify({ text: part }),
+    body: JSON.stringify({ text: part, voice: voiceId || savedServerVoice }),
   }).then(async (res) => {
     if (!res.ok) throw new Error("speak " + res.status);
     const blob = await res.blob();

@@ -19,6 +19,30 @@ const AI_NAME = "Pepper";
 // Identical lines are served from cache at zero neuron cost.
 const TTS_MODEL = "@cf/deepgram/aura-1";
 const TTS_SPEAKER = "asteria";
+// Server-voice picker (Todd wants her to sound like Pepper: warm, mid-40s,
+// mid-pitched, a little spicy — his ear decides). All female speakers.
+// Aura-1 women: asteria, luna, stella, athena, hera. Two Aura-2 women are
+// included for a smoother read, but Aura-2 costs DOUBLE the neurons
+// (2,727.27/1k chars), so picking one halves her ~40 spoken turns/day.
+// Todd's pick is saved in KV ("voice") and sticks across devices;
+// default stays asteria until he chooses. Test line ~90 chars costs
+// ~123 neurons on Aura-1, ~245 on Aura-2 — auditioning all 7 is ~12% of
+// one free day, and repeats come from cache.
+const VOICES = {
+  asteria: { model: "@cf/deepgram/aura-1", speaker: "asteria" },
+  hera:    { model: "@cf/deepgram/aura-1", speaker: "hera" },
+  luna:    { model: "@cf/deepgram/aura-1", speaker: "luna" },
+  athena:  { model: "@cf/deepgram/aura-1", speaker: "athena" },
+  stella:  { model: "@cf/deepgram/aura-1", speaker: "stella" },
+  hera2:   { model: "@cf/deepgram/aura-2-en", speaker: "hera" },
+  helena2: { model: "@cf/deepgram/aura-2-en", speaker: "helena" },
+};
+const DEFAULT_VOICE = "asteria";
+async function savedVoice(env) {
+  if (!env.MEMORY) return DEFAULT_VOICE;
+  const v = await env.MEMORY.get("voice").catch(() => null);
+  return v && VOICES[v] ? v : DEFAULT_VOICE;
+}
 // Personality, written in Pepper's own words from how she works with Todd.
 const SYSTEM_PROMPT =
   "You are " + AI_NAME + ", Todd's own voice assistant, built just for him. " +
@@ -96,6 +120,17 @@ export default {
     }
     if (path === "/speak") {
       return speak(request, env, ctx);
+    }
+    if (path === "/voice") {
+      // Token-gated (checked above). POST {voice:"hera"} saves Todd's pick
+      // in KV; POST {} returns the current pick.
+      const body = await request.json().catch(() => ({}));
+      if (body.voice !== undefined) {
+        if (!VOICES[body.voice]) return json({ error: "unknown voice" }, 400);
+        if (env.MEMORY) await env.MEMORY.put("voice", body.voice);
+        return json({ ok: true, voice: body.voice });
+      }
+      return json({ ok: true, voice: await savedVoice(env), voices: Object.keys(VOICES) });
     }
     const { messages } = await request.json().catch(() => ({}));
     const chosenModel = MODEL;
@@ -445,8 +480,11 @@ async function speak(request, env, ctx) {
   const body = await request.json().catch(() => ({}));
   const text = String(body.text || "").replace(/\s+/g, " ").trim().slice(0, 600);
   if (!text) return json({ error: "text required" }, 400);
+  // Audition passes an explicit voice; normal replies use Todd's saved pick.
+  const voiceId = body.voice && VOICES[body.voice] ? body.voice : await savedVoice(env);
+  const voice = VOICES[voiceId];
   // Cache identical lines (greetings, test line) so repeats cost no neurons.
-  const cacheKey = new Request("https://tts-cache.local/" + TTS_SPEAKER + "/" +
+  const cacheKey = new Request("https://tts-cache.local/" + voiceId + "/" +
     encodeURIComponent(text));
   const cache = caches.default;
   const hit = await cache.match(cacheKey).catch(() => null);
@@ -457,14 +495,15 @@ async function speak(request, env, ctx) {
     return new Response(hit.body, { headers: h });
   }
   try {
-    const resp = await env.AI.run(TTS_MODEL,
-      { text, speaker: TTS_SPEAKER },
+    const resp = await env.AI.run(voice.model,
+      { text, speaker: voice.speaker },
       { returnRawResponse: true });
     if (!resp || !resp.body) return json({ error: "tts empty" }, 502);
     const headers = {
       "Content-Type": resp.headers.get("Content-Type") || "audio/mpeg",
       "Cache-Control": "public, max-age=86400",
       "X-TTS-Cache": "miss",
+      "X-TTS-Voice": voiceId,
       ...cors(),
     };
     const out = new Response(resp.body, { headers });
