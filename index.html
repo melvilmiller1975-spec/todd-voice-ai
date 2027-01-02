@@ -66,6 +66,13 @@
                   border-radius: 12px; border: 2px solid #46545f; background: #232c35; color: #f2f4f6; padding: .5rem; }
   #voice-test, #server-voice-keep { font-size: 1.1rem; padding: .8rem 1.3rem; border-radius: 999px; min-height: 52px;
                 border: 2px solid #46545f; background: #232c35; color: #f2f4f6; cursor: pointer; }
+  /* Type-to-her row + sound toggle */
+  #text-row { display: flex; gap: .6rem; flex-wrap: wrap; align-items: center; justify-content: center; width: 100%; max-width: 40rem; }
+  #text-input { flex: 1 1 200px; min-height: 56px; font-size: 1.15rem; border-radius: 999px;
+                border: 2px solid #46545f; background: #232c35; color: #f2f4f6; padding: .8rem 1.2rem; }
+  #text-send, #sound-toggle { font-size: 1.1rem; padding: .8rem 1.3rem; border-radius: 999px; min-height: 56px;
+                border: 2px solid #46545f; background: #232c35; color: #f2f4f6; cursor: pointer; }
+  #text-send { background: #2e7d4f; border-color: #2e7d4f; color: #fff; }
   #log { max-width: 40rem; width: 100%; line-height: 1.5; }
   .you { color: #9fd0ff; } .ai { color: #ffd9a0; }
 </style>
@@ -110,6 +117,11 @@
 
   <button id="talk">Tap and talk</button>
   <button class="demo" id="handsfree">Hands-free: off</button>
+  <div id="text-row">
+    <input id="text-input" type="text" placeholder="Can't talk? Type to her…" autocomplete="off" aria-label="Type a message to Pepper">
+    <button id="text-send" type="button">Send</button>
+    <button id="sound-toggle" type="button">Sound: on</button>
+  </div>
   <div id="server-voice-row">
     <label for="server-voice-picker">Her voice:</label>
     <select id="server-voice-picker" aria-label="Pick her real voice">
@@ -136,7 +148,7 @@
   </div>
   <div id="status">Tap the button, then just talk.</div>
   <button class="demo" id="lock-btn" type="button">Lock</button>
-  <div id="version" style="font-size:.8rem;color:#8fa3b5">v2027-01-01.5 · voice picker: pick the voice closest to Pepper</div>
+  <div id="version" style="font-size:.8rem;color:#8fa3b5">v2027-01-01.6 · voice picker + type to her + sound toggle</div>
   <div id="log"></div>
 
 <script>
@@ -361,7 +373,7 @@ async function loadServerVoice() {
 serverVoiceSel.addEventListener("change", () => {
   stopSpeaking();
   speak("Hi Todd, it's me. Warm, a little spicy, and straight with you. How do I sound?",
-        null, serverVoiceSel.value);
+        null, serverVoiceSel.value, true);
 });
 document.getElementById("server-voice-keep").addEventListener("click", async () => {
   const pick = serverVoiceSel.value;
@@ -374,15 +386,30 @@ document.getElementById("server-voice-keep").addEventListener("click", async () 
   } catch (e) {}
   showSavedVoice();
   stopSpeaking();
-  speak("Done, Todd. This is my voice now.", null, pick);
+  speak("Done, Todd. This is my voice now.", null, pick, true);
 });
 showSavedVoice();
 loadServerVoice();
 document.getElementById("voice-test").addEventListener("click", testVoice);
 function testVoice() {
   stopSpeaking();
-  speak("Hi Todd, it's me. This is my real voice now.");
+  speak("Hi Todd, it's me. This is my real voice now.", null, null, true);
 }
+
+// Sound toggle: remembered on this device, so texting somewhere quiet
+// doesn't blast her voice. Voice auditions/tests still play on purpose.
+let soundOn = true;
+try { soundOn = localStorage.getItem("pepper-sound") !== "off"; } catch (e) {}
+const soundBtn = document.getElementById("sound-toggle");
+function showSound() { soundBtn.textContent = soundOn ? "Sound: on" : "Sound: off"; }
+soundBtn.addEventListener("click", () => {
+  soundOn = !soundOn;
+  try { localStorage.setItem("pepper-sound", soundOn ? "on" : "off"); } catch (e) {}
+  if (!soundOn) stopSpeaking();
+  showSound();
+  status.textContent = soundOn ? "Sound on — she'll talk out loud." : "Sound off — replies show on the board only.";
+});
+showSound();
 
 let handsFree = false, busy = false;
 let currentAudio = null, audioPlaying = false, speakToken = 0;
@@ -395,7 +422,8 @@ function stopSpeaking() {
 }
 // Her real voice comes from the server (a woman's voice) because this
 // phone has no female browser voices. Browser voices are only a fallback.
-async function speak(text, done, voiceId) {
+async function speak(text, done, voiceId, force) {
+  if (!soundOn && !force) { if (done) done(); return; }
   const token = ++speakToken;
   const finish = () => {
     if (token !== speakToken) return;
@@ -509,6 +537,33 @@ async function askBrain(text) {
   history.push({ role: "assistant", content: reply });
   return reply;
 }
+
+// Type to her when talking isn't an option. Same brain, memory, and lock;
+// reply lands on the board and she speaks it unless Sound is off.
+const textInput = document.getElementById("text-input");
+async function sendTyped() {
+  const text = textInput.value.trim();
+  if (!text || busy) return;
+  textInput.value = "";
+  addLine("You", text);
+  showPanel("You said", "\u201c" + text + "\u201d", "");
+  if (tryCommand(text)) return;
+  busy = true;
+  status.textContent = "Thinking…";
+  try {
+    const reply = await askBrain(text);
+    addLine("Pepper", reply);
+    showPanel("Pepper says", "", reply);
+    status.textContent = soundOn ? "Tap and talk, or type again." : "Sound off — type again whenever.";
+    speak(reply, () => { busy = false; });
+    if (!soundOn) busy = false;
+  } catch (err) {
+    busy = false;
+    status.textContent = "Something went wrong reaching my brain.";
+  }
+}
+document.getElementById("text-send").addEventListener("click", sendTyped);
+textInput.addEventListener("keydown", (e) => { if (e.key === "Enter") sendTyped(); });
 
 const SR = window.SpeechRecognition || window.webkitSpeechRecognition;
 if (!SR) {
