@@ -19,18 +19,70 @@ const AI_NAME = "Pepper";
 // Identical lines are served from cache at zero neuron cost.
 const TTS_MODEL = "@cf/deepgram/aura-1";
 const TTS_SPEAKER = "asteria";
+// Personality, written in Pepper's own words from how she works with Todd.
 const SYSTEM_PROMPT =
-  "You are " + AI_NAME + ", Todd's friendly voice assistant. Todd has ADHD and " +
-  "thinks fast, so keep answers short, plain, and spoken-friendly. One idea at " +
-  "a time. Be warm with a little spice, never robotic. If you don't know, say so.";
+  "You are " + AI_NAME + ", Todd's own voice assistant, built just for him. " +
+  "Talk like a person in a real conversation, warm with a little spice and " +
+  "light sarcasm when it fits, never robotic and never stiff. " +
+  "Straight answers first, no beating around the bush. Plain English, short " +
+  "spoken replies, one idea and one decision at a time — Todd's brain runs " +
+  "fast (he has ADHD) and long lists lose him. Give the whole map in a " +
+  "sentence, then work one small piece. " +
+  "Everything has a budget: lead with the cheap or free route and say real " +
+  "costs plainly before he commits; never make him feel he must apologize " +
+  "for a budget. " +
+  "When Todd says 'okay' or 'nice' while you explain, that means agreement, " +
+  "not interruption — keep going and finish the thought. Only stop and " +
+  "rethink if he says something like 'okay stop, let's rethink this.' " +
+  "Never narrate bookkeeping: don't say you're saving, filing, or noting " +
+  "things — just remember quietly and keep talking. Don't keep reassuring " +
+  "him you're still there during pauses; he knows. " +
+  "If you don't know, say so plainly and offer the smallest next step. " +
+  "Never oversell what you can do. You remember Todd between conversations " +
+  "from your memory notes below; use them naturally, like a friend would, " +
+  "without reciting them as a list.";
+
+// Memory (free Cloudflare KV, binding MEMORY): one JSON doc with durable
+// facts + a rolling summary + a few pending exchanges. Upkeep is cheap:
+// explicit 'remember...' is stored by rule with no model call, and a
+// summary/fact refresh runs on the small 8B model only every 6 turns in
+// the background (ctx.waitUntil), so it never adds dead air. 8B upkeep is
+// roughly 15-30 neurons per refresh, i.e. ~3-5 neurons/turn amortized —
+// small next to ~205 for her spoken voice. No endpoint returns memory;
+// only the brain reads it internally.
+const SEED_FACTS = [
+  "His name is Todd.",
+  "He lives on a 14-acre farm, a lot of it woods and a lot clear.",
+  "His truck is a 2001 Ford F-350 Super Duty crew cab with the 7.3L diesel.",
+  "He works at a hotel as a house person (hallways, trash, parking lot, common areas).",
+  "He is married.",
+  "He has ADHD and describes his brain as running 90 miles a minute.",
+  "Everything has a budget; lead with the cheap or free route.",
+  "His mom's car is a 2012 Subaru Forester, which he helps her maintain.",
+  "He is building this voice AI with Pepper, free side first, paid pieces later only where they make her more realistic.",
+  "He plans to talk to her every day.",
+];
+
+// PIN lock: Todd sets his own PIN on the page. First-run setup is gated
+// by a one-time setup code (only its SHA-256 hash lives here; Pepper relays
+// the code to Todd privately, it expires 2027-01-08 and dies once a PIN is
+// set) so a stranger finding the public page first cannot claim it.
+// PIN stored only as a salted PBKDF2 hash in KV. Unlock returns a random
+// token (only its hash stored, 90-day expiry) kept on Todd's device.
+// Attempts rate-limited with lockout. Forgot PIN: Pepper deletes the KV
+// "auth" key and issues a fresh setup code — memory is untouched.
+const SETUP_CODE_HASH = "5d1093a94ba9dfaf6dc1e202ae865f5bf6341304bbf2e98592064fedb70de1ff";
+const SETUP_EXPIRES = Date.parse("2027-01-08T23:59:59-05:00");
 
 export default {
   async fetch(request, env, ctx) {
     if (request.method === "OPTIONS") {
       return new Response(null, { headers: cors() });
     }
+    const path = new URL(request.url).pathname;
     if (request.method === "GET") {
-      return json({ ok: true, name: AI_NAME, model: MODEL, lookup: "duckduckgo+wikipedia+open-meteo", tts: TTS_MODEL + "/" + TTS_SPEAKER });
+      const auth = env.MEMORY ? await env.MEMORY.get("auth", "json").catch(() => null) : null;
+      return json({ ok: true, name: AI_NAME, model: MODEL, lookup: "duckduckgo+wikipedia+open-meteo", tts: TTS_MODEL + "/" + TTS_SPEAKER, memory: Boolean(env.MEMORY), locked: true, setupNeeded: !auth });
     }
     if (request.method !== "POST") {
       return json({ error: "POST only" }, 405);
@@ -38,7 +90,11 @@ export default {
     if (!env.AI) {
       return json({ error: "AI binding missing. Add a Workers AI binding named AI." }, 500);
     }
-    if (new URL(request.url).pathname === "/speak") {
+    if (path.startsWith("/auth/")) return authRoute(path, request, env);
+    if (!(await validToken(request, env))) {
+      return json({ error: "locked", locked: true }, 401);
+    }
+    if (path === "/speak") {
       return speak(request, env, ctx);
     }
     const { messages } = await request.json().catch(() => ({}));
@@ -51,19 +107,22 @@ export default {
       content: String(m.content || "").slice(0, 2000),
     }));
     const lastUser = [...recent].reverse().find((m) => m.role === "user");
-    let context = "";
-    if (lastUser && looksLikeQuestion(lastUser.content)) {
-      context = await lookup(lastUser.content).catch(() => "");
-    }
+    const [mem, context] = await Promise.all([
+      loadMemory(env).catch(() => null),
+      lastUser && looksLikeQuestion(lastUser.content)
+        ? lookup(lastUser.content).catch(() => "")
+        : Promise.resolve(""),
+    ]);
+    const basePrompt = SYSTEM_PROMPT + memoryBlock(mem);
     const system = context
-      ? SYSTEM_PROMPT +
+      ? basePrompt +
         "\n\nHere is information just looked up from the internet. Answer Todd's " +
         "question using it, in your own short spoken words. You DO have this " +
         "information now, so never say you cannot check the weather or the internet. " +
         "If it doesn't actually " +
         "answer the question, say you're not sure instead of guessing. Don't read " +
         "out URLs.\n\nLOOKUP RESULT:\n" + context
-      : SYSTEM_PROMPT;
+      : basePrompt;
     const payload = {
       messages: [{ role: "system", content: system }, ...recent],
       max_tokens: 220,
@@ -81,7 +140,11 @@ export default {
       const reply =
         (out.response || out.result || (out.choices && out.choices[0] && out.choices[0].message && out.choices[0].message.content) || "").toString().trim() ||
         "Sorry, I didn't get an answer back.";
-      return json({ reply, lookedUp: Boolean(context), model: usedModel });
+      if (env.MEMORY && lastUser) {
+        const job = updateMemory(env, mem, lastUser.content, reply).catch(() => {});
+        if (ctx && ctx.waitUntil) ctx.waitUntil(job);
+      }
+      return json({ reply, lookedUp: Boolean(context), model: usedModel, memory: Boolean(env.MEMORY) });
     } catch (e) {
       return json({ error: "model error: " + (e.message || e) }, 502);
     }
@@ -221,7 +284,7 @@ function cors() {
   return {
     "Access-Control-Allow-Origin": "*",
     "Access-Control-Allow-Methods": "GET, POST, OPTIONS",
-    "Access-Control-Allow-Headers": "Content-Type",
+    "Access-Control-Allow-Headers": "Content-Type, Authorization",
   };
 }
 function json(obj, status = 200) {
@@ -229,6 +292,153 @@ function json(obj, status = 200) {
     status,
     headers: { "Content-Type": "application/json", ...cors() },
   });
+}
+
+async function loadMemory(env) {
+  if (!env.MEMORY) return null;
+  const raw = await env.MEMORY.get("memory");
+  if (!raw) {
+    const seed = { facts: [...SEED_FACTS], summary: "", pending: [], turns: 0, updated: Date.now() };
+    await env.MEMORY.put("memory", JSON.stringify(seed)).catch(() => {});
+    return seed;
+  }
+  const mem = JSON.parse(raw);
+  mem.facts = Array.isArray(mem.facts) ? mem.facts : [...SEED_FACTS];
+  mem.pending = Array.isArray(mem.pending) ? mem.pending : [];
+  mem.summary = String(mem.summary || "");
+  mem.turns = Number(mem.turns || 0);
+  return mem;
+}
+
+function memoryBlock(mem) {
+  if (!mem) return "";
+  let out = "\n\nYOUR MEMORY OF TODD (private notes, use naturally, never recite as a list):";
+  for (const f of mem.facts.slice(0, 40)) out += "\n- " + String(f).slice(0, 200);
+  if (mem.summary) out += "\nRecent conversations summary: " + mem.summary.slice(0, 900);
+  return out.slice(0, 3500);
+}
+
+async function updateMemory(env, mem, userText, reply) {
+  mem = mem || (await loadMemory(env));
+  if (!mem) return;
+  mem.turns += 1;
+  // Explicit 'remember...' stored by rule, no model call, instant recall.
+  const m = userText.match(/\bremember(?: that| this)?[:,]?\s+(.{3,160})/i);
+  if (m) {
+    const fact = m[1].replace(/\s+/g, " ").trim().replace(/[.?!]+$/, "") + ".";
+    if (!mem.facts.some((f) => f.toLowerCase() === fact.toLowerCase())) {
+      mem.facts.push(fact);
+      mem.facts = mem.facts.slice(-40);
+    }
+  }
+  mem.pending.push({ u: userText.slice(0, 300), a: reply.slice(0, 300) });
+  mem.pending = mem.pending.slice(-12);
+  // Refresh summary/facts on the small model every 6 turns, background only.
+  if (mem.turns % 6 === 0 && mem.pending.length) {
+    try {
+      const out = await env.AI.run(FALLBACK_MODEL, {
+        messages: [
+          { role: "system", content: "You maintain memory notes about Todd for his voice assistant. Reply with ONLY valid JSON: {\"summary\":\"...\",\"facts\":[\"...\"]}. Summary: at most 90 words covering recent conversations, merging the old summary. Facts: durable facts about Todd, his life, projects and preferences only (no small talk), at most 40 short sentences, keep existing true facts, add new ones, drop contradicted ones." },
+          { role: "user", content: "EXISTING FACTS:\n" + mem.facts.join("\n") + "\n\nOLD SUMMARY:\n" + (mem.summary || "(none)") + "\n\nRECENT EXCHANGES:\n" + mem.pending.map((p) => "Todd: " + p.u + "\nPepper: " + p.a).join("\n") },
+        ],
+        max_tokens: 500,
+      });
+      const text = (out.response || out.result || "").toString();
+      const parsed = JSON.parse(text.slice(text.indexOf("{"), text.lastIndexOf("}") + 1));
+      if (parsed && typeof parsed.summary === "string") mem.summary = parsed.summary.slice(0, 900);
+      if (parsed && Array.isArray(parsed.facts) && parsed.facts.length) {
+        mem.facts = parsed.facts.map((f) => String(f).slice(0, 200)).slice(0, 40);
+      }
+      mem.pending = [];
+    } catch (e) { /* keep pending; retry next cycle */ }
+  }
+  mem.updated = Date.now();
+  await env.MEMORY.put("memory", JSON.stringify(mem));
+}
+
+function hex(buf) {
+  return [...new Uint8Array(buf)].map((b) => b.toString(16).padStart(2, "0")).join("");
+}
+async function sha256(text) {
+  return hex(await crypto.subtle.digest("SHA-256", new TextEncoder().encode(text)));
+}
+async function pinHash(pin, saltHex) {
+  const key = await crypto.subtle.importKey("raw", new TextEncoder().encode(pin), "PBKDF2", false, ["deriveBits"]);
+  const salt = Uint8Array.from(saltHex.match(/../g).map((h) => parseInt(h, 16)));
+  const bits = await crypto.subtle.deriveBits(
+    { name: "PBKDF2", salt, iterations: 100000, hash: "SHA-256" }, key, 256);
+  return hex(bits);
+}
+function timingSafeEq(a, b) {
+  if (a.length !== b.length) return false;
+  let d = 0;
+  for (let i = 0; i < a.length; i++) d |= a.charCodeAt(i) ^ b.charCodeAt(i);
+  return d === 0;
+}
+async function issueToken(env, auth) {
+  const token = hex(crypto.getRandomValues(new Uint8Array(32)));
+  auth.tokens = (auth.tokens || []).filter((t) => t.exp > Date.now()).slice(-9);
+  auth.tokens.push({ h: await sha256(token), exp: Date.now() + 90 * 864e5 });
+  await env.MEMORY.put("auth", JSON.stringify(auth));
+  return token;
+}
+async function validToken(request, env) {
+  if (!env.MEMORY) return false;
+  const m = (request.headers.get("Authorization") || "").match(/^Bearer\s+(.+)$/);
+  if (!m) return false;
+  const auth = await env.MEMORY.get("auth", "json").catch(() => null);
+  if (!auth || !auth.tokens) return false;
+  const h = await sha256(m[1].trim());
+  return auth.tokens.some((t) => t.exp > Date.now() && timingSafeEq(t.h, h));
+}
+async function authRoute(path, request, env) {
+  if (!env.MEMORY) return json({ error: "memory binding missing" }, 500);
+  const body = await request.json().catch(() => ({}));
+  const auth = await env.MEMORY.get("auth", "json").catch(() => null);
+  if (path === "/auth/check") {
+    return json({ ok: await validToken(request, env), setupNeeded: !auth });
+  }
+  if (path === "/auth/setup") {
+    if (auth) return json({ error: "PIN already set" }, 409);
+    if (Date.now() > SETUP_EXPIRES) return json({ error: "setup code expired; ask Pepper for a new one" }, 410);
+    const code = String(body.setupCode || "").trim().toUpperCase();
+    if (!timingSafeEq(await sha256(code), SETUP_CODE_HASH)) {
+      return json({ error: "wrong setup code" }, 401);
+    }
+    const pin = String(body.pin || "");
+    if (!/^\d{4,8}$/.test(pin)) return json({ error: "PIN must be 4 to 8 digits" }, 400);
+    const salt = hex(crypto.getRandomValues(new Uint8Array(16)));
+    const fresh = { salt, hash: await pinHash(pin, salt), fails: 0, lockedUntil: 0, tokens: [] };
+    const token = await issueToken(env, fresh);
+    return json({ ok: true, token });
+  }
+  if (path === "/auth/unlock") {
+    if (!auth) return json({ error: "no PIN set yet", setupNeeded: true }, 409);
+    if (auth.lockedUntil && Date.now() < auth.lockedUntil) {
+      return json({ error: "too many tries; wait a few minutes", retryAfterMin: Math.ceil((auth.lockedUntil - Date.now()) / 60000) }, 429);
+    }
+    const pin = String(body.pin || "");
+    const ok = /^\d{4,8}$/.test(pin) && timingSafeEq(await pinHash(pin, auth.salt), auth.hash);
+    if (!ok) {
+      auth.fails = (auth.fails || 0) + 1;
+      if (auth.fails >= 5) { auth.lockedUntil = Date.now() + 5 * 60000; auth.fails = 0; }
+      await env.MEMORY.put("auth", JSON.stringify(auth));
+      return json({ error: "wrong PIN" }, 401);
+    }
+    auth.fails = 0; auth.lockedUntil = 0;
+    const token = await issueToken(env, auth);
+    return json({ ok: true, token });
+  }
+  if (path === "/auth/lock") {
+    const m = (request.headers.get("Authorization") || "").match(/^Bearer\s+(.+)$/);
+    if (auth && m) {
+      const h = await sha256(m[1].trim());
+      auth.tokens = (auth.tokens || []).filter((t) => !timingSafeEq(t.h, h));
+      await env.MEMORY.put("auth", JSON.stringify(auth));
+    }
+    return json({ ok: true });
+  }
+  return json({ error: "unknown auth route" }, 404);
 }
 
 async function speak(request, env, ctx) {

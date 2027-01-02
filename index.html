@@ -71,6 +71,16 @@
 </style>
 </head>
 <body>
+  <div id="lock-screen" style="position:fixed;inset:0;background:#10151c;color:#e8eef4;display:flex;flex-direction:column;align-items:center;justify-content:center;gap:14px;z-index:50;padding:24px;text-align:center">
+    <div style="font-size:2rem">🔒</div>
+    <div id="lock-title" style="font-size:1.3rem;font-weight:600">Pepper is locked</div>
+    <div id="lock-help" style="color:#9fb3c8;max-width:340px">Enter your PIN to unlock.</div>
+    <input id="setup-code" placeholder="Setup code from Pepper" autocomplete="off" style="display:none;padding:12px;font-size:1.1rem;border-radius:10px;border:1px solid #35506b;background:#18222e;color:#fff;text-align:center;text-transform:uppercase">
+    <input id="pin-input" type="password" inputmode="numeric" pattern="[0-9]*" placeholder="PIN" autocomplete="off" style="padding:12px;font-size:1.4rem;letter-spacing:.3em;border-radius:10px;border:1px solid #35506b;background:#18222e;color:#fff;text-align:center;width:200px">
+    <input id="pin-confirm" type="password" inputmode="numeric" pattern="[0-9]*" placeholder="PIN again" autocomplete="off" style="display:none;padding:12px;font-size:1.4rem;letter-spacing:.3em;border-radius:10px;border:1px solid #35506b;background:#18222e;color:#fff;text-align:center;width:200px">
+    <button id="unlock-btn" style="padding:12px 34px;font-size:1.1rem;border-radius:12px;border:0;background:#2e7d4f;color:#fff">Unlock</button>
+    <div id="lock-error" style="color:#ff9c9c;min-height:1.2em"></div>
+  </div>
   <h1>Pepper</h1>
 
   <div id="stage">
@@ -111,13 +121,70 @@
     <button class="demo" id="demo-wave">Wave hello</button>
   </div>
   <div id="status">Tap the button, then just talk.</div>
-  <div id="version" style="font-size:.8rem;color:#8fa3b5">v2027-01-01.2 · server voice</div>
+  <button class="demo" id="lock-btn" type="button">Lock</button>
+  <div id="version" style="font-size:.8rem;color:#8fa3b5">v2027-01-01.4 · server voice + memory + PIN lock</div>
   <div id="log"></div>
 
 <script>
 // Where the Cloudflare Worker will live once it's deployed.
 // Leave empty for now: the page runs in "echo" mode so we can test voice.
 const WORKER_URL = "https://todd-voice-ai.melvilmiller1975.workers.dev";
+// PIN lock: token lives on this device so Todd isn't typing every visit.
+let setupMode = false;
+function authHeaders() {
+  const t = localStorage.getItem("pepper-token");
+  return t ? { "Authorization": "Bearer " + t } : {};
+}
+function showLock(setup) {
+  setupMode = Boolean(setup);
+  document.getElementById("lock-screen").style.display = "flex";
+  document.getElementById("lock-title").textContent = setup ? "Set your PIN" : "Pepper is locked";
+  document.getElementById("lock-help").textContent = setup
+    ? "First time: type the setup code Pepper gave you, then pick a 4 to 8 digit PIN. Don't tell Pepper the PIN."
+    : "Enter your PIN to unlock.";
+  document.getElementById("setup-code").style.display = setup ? "block" : "none";
+  document.getElementById("pin-confirm").style.display = setup ? "block" : "none";
+  document.getElementById("unlock-btn").textContent = setup ? "Set PIN and unlock" : "Unlock";
+}
+function hideLock() { document.getElementById("lock-screen").style.display = "none"; }
+async function checkLock() {
+  try {
+    const res = await fetch(WORKER_URL + "/auth/check", { method: "POST", headers: { "Content-Type": "application/json", ...authHeaders() }, body: "{}" });
+    const data = await res.json();
+    if (data.ok) hideLock(); else showLock(data.setupNeeded);
+  } catch (e) { showLock(false); }
+}
+document.getElementById("unlock-btn").onclick = async () => {
+  const err = document.getElementById("lock-error");
+  const pin = document.getElementById("pin-input").value.trim();
+  err.textContent = "";
+  try {
+    let res;
+    if (setupMode) {
+      if (pin !== document.getElementById("pin-confirm").value.trim()) { err.textContent = "PINs don't match."; return; }
+      res = await fetch(WORKER_URL + "/auth/setup", { method: "POST", headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({ setupCode: document.getElementById("setup-code").value.trim(), pin }) });
+    } else {
+      res = await fetch(WORKER_URL + "/auth/unlock", { method: "POST", headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({ pin }) });
+    }
+    const data = await res.json();
+    if (res.ok && data.token) {
+      localStorage.setItem("pepper-token", data.token);
+      document.getElementById("pin-input").value = "";
+      hideLock();
+    } else {
+      err.textContent = data.error || "That didn't work.";
+      if (data.setupNeeded) showLock(true);
+    }
+  } catch (e) { err.textContent = "Couldn't reach her brain. Check signal and try again."; }
+};
+document.getElementById("lock-btn").onclick = async () => {
+  try { await fetch(WORKER_URL + "/auth/lock", { method: "POST", headers: { "Content-Type": "application/json", ...authHeaders() }, body: "{}" }); } catch (e) {}
+  localStorage.removeItem("pepper-token");
+  showLock(false);
+};
+checkLock();
 
 const btn = document.getElementById("talk");
 const status = document.getElementById("status");
@@ -277,7 +344,7 @@ async function speak(text, done) {
     .map(x => x.trim()).filter(Boolean);
   const fetchPart = (part) => fetch(WORKER_URL + "/speak", {
     method: "POST",
-    headers: { "Content-Type": "application/json" },
+    headers: { "Content-Type": "application/json", ...authHeaders() },
     body: JSON.stringify({ text: part }),
   }).then(async (res) => {
     if (!res.ok) throw new Error("speak " + res.status);
@@ -369,7 +436,7 @@ async function askBrain(text) {
   }
   const res = await fetch(WORKER_URL, {
     method: "POST",
-    headers: { "Content-Type": "application/json" },
+    headers: { "Content-Type": "application/json", ...authHeaders() },
     body: JSON.stringify({ messages: history }),
   });
   const data = await res.json();
