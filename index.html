@@ -101,7 +101,7 @@
   <button id="talk">Tap and talk</button>
   <button class="demo" id="handsfree">Hands-free: off</button>
   <div id="voice-row">
-    <label for="voice-picker">Voice:</label>
+    <label for="voice-picker">Backup voice:</label>
     <select id="voice-picker" aria-label="Pick Pepper's voice"></select>
     <button id="voice-test" type="button">Test voice</button>
   </div>
@@ -111,6 +111,7 @@
     <button class="demo" id="demo-wave">Wave hello</button>
   </div>
   <div id="status">Tap the button, then just talk.</div>
+  <div id="version" style="font-size:.8rem;color:#8fa3b5">v2027-01-01.2 · server voice</div>
   <div id="log"></div>
 
 <script>
@@ -242,16 +243,74 @@ if ("speechSynthesis" in window) {
 }
 document.getElementById("voice-picker").addEventListener("change", e => {
   try { localStorage.setItem("pepper-voice-uri", e.target.value); } catch (err) {}
-  testVoice();
+  stopSpeaking();
+  speakBrowser("Hi Todd, this is the backup voice on this phone.");
 });
 document.getElementById("voice-test").addEventListener("click", testVoice);
 function testVoice() {
-  speechSynthesis.cancel();
-  speak("Hi Todd, it's me. This is how I sound with this voice.");
+  stopSpeaking();
+  speak("Hi Todd, it's me. This is my real voice now.");
 }
 
 let handsFree = false, busy = false;
-function speak(text, done) {
+let currentAudio = null, audioPlaying = false, speakToken = 0;
+function stopSpeaking() {
+  speakToken++;
+  audioPlaying = false;
+  if (currentAudio) { try { currentAudio.pause(); } catch (e) {} currentAudio = null; }
+  if ("speechSynthesis" in window) speechSynthesis.cancel();
+  pepper.classList.remove("speaking");
+}
+// Her real voice comes from the server (a woman's voice) because this
+// phone has no female browser voices. Browser voices are only a fallback.
+async function speak(text, done) {
+  const token = ++speakToken;
+  const finish = () => {
+    if (token !== speakToken) return;
+    audioPlaying = false;
+    pepper.classList.remove("speaking");
+    if (done) done();
+  };
+  // Split into sentences: play the first while fetching the next,
+  // so she starts talking fast instead of waiting on the whole reply.
+  const parts = (text.match(/[^.!?]+[.!?]+["')\]]*\s*|[^.!?]+$/g) || [text])
+    .map(x => x.trim()).filter(Boolean);
+  const fetchPart = (part) => fetch(WORKER_URL + "/speak", {
+    method: "POST",
+    headers: { "Content-Type": "application/json" },
+    body: JSON.stringify({ text: part }),
+  }).then(async (res) => {
+    if (!res.ok) throw new Error("speak " + res.status);
+    const blob = await res.blob();
+    if (!blob.size) throw new Error("speak empty");
+    return URL.createObjectURL(blob);
+  });
+  let nextFetch = fetchPart(parts[0]);
+  for (let i = 0; i < parts.length; i++) {
+    if (token !== speakToken) return;
+    let url;
+    try {
+      url = await nextFetch;
+    } catch (e) {
+      // Server voice unavailable (e.g. daily free allowance spent):
+      // fall back to the phone's own voice for the rest.
+      speakBrowser(parts.slice(i).join(" "), finish);
+      return;
+    }
+    if (i + 1 < parts.length) nextFetch = fetchPart(parts[i + 1]);
+    if (token !== speakToken) { URL.revokeObjectURL(url); return; }
+    await new Promise((resolve) => {
+      const a = new Audio(url);
+      currentAudio = a;
+      a.onplay = () => { audioPlaying = true; pepper.classList.add("speaking"); };
+      a.onended = a.onerror = () => { URL.revokeObjectURL(url); resolve(); };
+      a.play().catch(() => { URL.revokeObjectURL(url); resolve(); });
+    });
+  }
+  finish();
+}
+function speakBrowser(text, done) {
+  if (!("speechSynthesis" in window)) { if (done) done(); return; }
   const u = new SpeechSynthesisUtterance(text);
   const v = pickVoice();
   if (v) { u.voice = v; u.lang = v.lang; }
@@ -260,9 +319,6 @@ function speak(text, done) {
   u.onstart = () => { pepper.classList.add("speaking"); };
   u.onend = u.onerror = () => { pepper.classList.remove("speaking"); if (done) done(); };
   speechSynthesis.speak(u);
-  // Safety net in case a browser never fires onend:
-  setTimeout(() => { if (!speechSynthesis.speaking) { pepper.classList.remove("speaking"); } },
-             1200 + text.length * 90);
 }
 
 // Demo "show" tricks. Later these come from real data (bridge, truck, farm).
@@ -336,7 +392,7 @@ if (!SR) {
     if (busy) return;
     try { rec.start(); } catch (e) { /* already listening */ }
   }
-  btn.onclick = () => { speechSynthesis.cancel(); pepper.classList.remove("speaking"); startListening(); };
+  btn.onclick = () => { stopSpeaking(); startListening(); };
   hfBtn.onclick = () => {
     handsFree = !handsFree;
     hfBtn.textContent = "Hands-free: " + (handsFree ? "on" : "off");
@@ -346,7 +402,7 @@ if (!SR) {
   rec.onstart = () => { btn.classList.add("listening"); pepper.classList.add("listening"); status.textContent = "Listening…"; };
   rec.onend = () => {
     btn.classList.remove("listening"); pepper.classList.remove("listening");
-    if (handsFree && !busy && !speechSynthesis.speaking) setTimeout(startListening, 400);
+    if (handsFree && !busy && !audioPlaying && !speechSynthesis.speaking) setTimeout(startListening, 400);
   };
   rec.onerror = (e) => {
     if (e.error === "no-speech" || e.error === "aborted") return; // hands-free will restart

@@ -11,24 +11,35 @@
 const MODEL = "@cf/openai/gpt-oss-120b";
 const FALLBACK_MODEL = "@cf/meta/llama-3.1-8b-instruct-fp8-fast";
 const AI_NAME = "Pepper";
+// Server-side female voice: Todd's phone has no female browser voices.
+// Aura-1 is half Aura-2's neuron cost (1,363.64 neurons/1k chars vs
+// 2,727.27). "asteria" is a female speaker (default "angus" is male).
+// A typical ~150-char reply costs ~205 neurons; with ~25 for the brain
+// that is roughly 40 spoken turns/day inside the 10,000 free neurons.
+// Identical lines are served from cache at zero neuron cost.
+const TTS_MODEL = "@cf/deepgram/aura-1";
+const TTS_SPEAKER = "asteria";
 const SYSTEM_PROMPT =
   "You are " + AI_NAME + ", Todd's friendly voice assistant. Todd has ADHD and " +
   "thinks fast, so keep answers short, plain, and spoken-friendly. One idea at " +
   "a time. Be warm with a little spice, never robotic. If you don't know, say so.";
 
 export default {
-  async fetch(request, env) {
+  async fetch(request, env, ctx) {
     if (request.method === "OPTIONS") {
       return new Response(null, { headers: cors() });
     }
     if (request.method === "GET") {
-      return json({ ok: true, name: AI_NAME, model: MODEL, lookup: "duckduckgo+wikipedia+open-meteo" });
+      return json({ ok: true, name: AI_NAME, model: MODEL, lookup: "duckduckgo+wikipedia+open-meteo", tts: TTS_MODEL + "/" + TTS_SPEAKER });
     }
     if (request.method !== "POST") {
       return json({ error: "POST only" }, 405);
     }
     if (!env.AI) {
       return json({ error: "AI binding missing. Add a Workers AI binding named AI." }, 500);
+    }
+    if (new URL(request.url).pathname === "/speak") {
+      return speak(request, env, ctx);
     }
     const { messages } = await request.json().catch(() => ({}));
     const chosenModel = MODEL;
@@ -218,4 +229,41 @@ function json(obj, status = 200) {
     status,
     headers: { "Content-Type": "application/json", ...cors() },
   });
+}
+
+async function speak(request, env, ctx) {
+  const body = await request.json().catch(() => ({}));
+  const text = String(body.text || "").replace(/\s+/g, " ").trim().slice(0, 600);
+  if (!text) return json({ error: "text required" }, 400);
+  // Cache identical lines (greetings, test line) so repeats cost no neurons.
+  const cacheKey = new Request("https://tts-cache.local/" + TTS_SPEAKER + "/" +
+    encodeURIComponent(text));
+  const cache = caches.default;
+  const hit = await cache.match(cacheKey).catch(() => null);
+  if (hit) {
+    const h = new Headers(hit.headers);
+    for (const [k, v] of Object.entries(cors())) h.set(k, v);
+    h.set("X-TTS-Cache", "hit");
+    return new Response(hit.body, { headers: h });
+  }
+  try {
+    const resp = await env.AI.run(TTS_MODEL,
+      { text, speaker: TTS_SPEAKER },
+      { returnRawResponse: true });
+    if (!resp || !resp.body) return json({ error: "tts empty" }, 502);
+    const headers = {
+      "Content-Type": resp.headers.get("Content-Type") || "audio/mpeg",
+      "Cache-Control": "public, max-age=86400",
+      "X-TTS-Cache": "miss",
+      ...cors(),
+    };
+    const out = new Response(resp.body, { headers });
+    // Store a clone for repeat lines; don't block the reply on it.
+    const toCache = out.clone();
+    const put = cache.put(cacheKey, toCache).catch(() => {});
+    if (ctx && ctx.waitUntil) ctx.waitUntil(put);
+    return out;
+  } catch (e) {
+    return json({ error: "tts error: " + (e.message || e) }, 502);
+  }
 }
